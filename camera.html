@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ứng dụng Camera - Mobile & Desktop</title>
+    <!-- Material Symbols Rounded -->
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+    
+    <!-- Google Sans Flex -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,100..1000&display=swap" rel="stylesheet">
+    
+    <!-- Thư viện giải mã QR Code -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Google Sans Flex', sans-serif !important;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        body {
+            font-variation-settings: "wght" 400, "opsz" 14;
+            background-color: #000;
+            color: #ffffff;
+            touch-action: none;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            display: grid;
+            grid-template-columns: 70px 1fr 90px;
+            grid-template-rows: 1fr 70px;
+            grid-template-areas: 
+                "toolbar viewport controls"
+                "toolbar modes    controls";
+        }
+
+        @media (orientation: portrait) {
+            body {
+                grid-template-columns: 1fr;
+                grid-template-rows: 60px 1fr 100px 60px;
+                grid-template-areas: 
+                    "toolbar"
+                    "viewport"
+                    "controls"
+                    "modes";
+            }
+            .toolbar { flex-direction: row !important; overflow: visible !important; padding: 0 16px; justify-content: space-between !important; }
+            .controls { flex-direction: row !important; justify-content: space-around !important; width: 100%; gap: 0 !important; }
+            .modes { width: 100%; overflow-x: auto !important; justify-content: flex-start !important; padding: 0 16px; scroll-behavior: smooth; }
+            .mode-btn { white-space: nowrap; flex-shrink: 0; }
+            
+            .m3-popup {
+                left: 50% !important; 
+                top: 56px !important;
+                transform: translateX(-50%) translateY(-10px) !important;
+                white-space: nowrap;
+            }
+            .m3-popup.show { transform: translateX(-50%) translateY(0) !important; }
+            .dropdown-wrapper:first-child .m3-popup { left: 0 !important; transform: translateX(0) translateY(-10px) !important; }
+            .dropdown-wrapper:first-child .m3-popup.show { transform: translateX(0) translateY(0) !important; }
+            .dropdown-wrapper:last-child .m3-popup { left: auto !important; right: 0 !important; transform: translateX(0) translateY(-10px) !important; }
+            .dropdown-wrapper:last-child .m3-popup.show { transform: translateX(0) translateY(0) !important; }
+        }
+
+        ::-webkit-scrollbar { display: none; }
+
+        .toolbar { grid-area: toolbar; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #000; z-index: 20; }
+        .viewport { grid-area: viewport; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; padding: 8px; }
+        .controls { grid-area: controls; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 48px; background: #000; z-index: 20; }
+        .modes { grid-area: modes; display: flex; align-items: center; justify-content: center; gap: 8px; background: #000; z-index: 20; }
+
+        .mode-btn, .scan-opt-btn, #duration-text, #qr-data-label, #toast, #timer-display, .zoom-value { font-variation-settings: "wght" 500, "opsz" 14; }
+        .material-symbols-rounded { font-family: 'Material Symbols Rounded' !important; font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; user-select: none; }
+
+        #view-wrapper {
+            position: relative;
+            max-width: 100%;
+            max-height: 100%;
+            aspect-ratio: 16 / 9;
+            transition: aspect-ratio 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            background-color: #111;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            border-radius: 16px;
+        }
+
+        .view-photo { width: 100%; height: 100%; object-fit: cover; transition: transform 0.1s ease-out; }
+
+        .side-icon-btn {
+            width: 48px; height: 48px;
+            display: flex; align-items: center; justify-content: center;
+            color: #e8eaed; background: transparent; border: none; cursor: pointer;
+            border-radius: 50%; transition: all 0.2s ease;
+        }
+        .side-icon-btn:hover { background-color: rgba(255,255,255,0.08); }
+        .side-icon-btn.active { color: #d2e3fc; background-color: rgba(138, 180, 248, 0.24); }
+
+        .timer-badge {
+            position: absolute; top: 6px; right: 6px; font-size: 10px; font-weight: 700;
+            background-color: #8ab4f8; color: #202124; border-radius: 50%; width: 16px; height: 16px;
+            display: none; align-items: center; justify-content: center; pointer-events: none;
+        }
+
+        .shutter-container {
+            position: relative; width: 76px; height: 76px;
+            display: flex; align-items: center; justify-content: center;
+            border: 4px solid white; border-radius: 50%;
+        }
+        .shutter-btn {
+            width: 60px; height: 60px; background-color: #ffffff; border-radius: 50%; border: none; cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .shutter-btn.recording { background-color: #f28b82; border-radius: 12px; width: 30px; height: 30px; }
+
+        .gallery-btn {
+            width: 52px; height: 52px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3);
+            overflow: hidden; background-color: #3c4043; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;
+        }
+        .gallery-thumb { width: 100%; height: 100%; object-fit: cover; display: none; }
+
+        .mode-btn {
+            padding: 8px 16px; border-radius: 24px; font-size: 14px; border: none;
+            background: transparent; cursor: pointer; color: #bdc1c6; transition: all 0.2s ease;
+        }
+        .mode-btn.active { background-color: #e8eaed; color: #202124; font-variation-settings: "wght" 600; }
+
+        .dropdown-wrapper { position: relative; }
+        .m3-popup {
+            background-color: #2d2e31; border-radius: 16px; opacity: 0; pointer-events: none;
+            transform: translateX(-12px); transition: all 0.2s cubic-bezier(0, 0, 0.2, 1);
+            position: absolute; left: 60px; top: 0; padding: 8px; display: flex; gap: 8px;
+            border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 4px 12px rgba(0,0,0,0.5); z-index: 50;
+        }
+        .m3-popup.show { opacity: 1; pointer-events: auto; transform: translateX(0); }
+
+        /* Zoom Map Styling */
+        #zoom-map-container {
+            position: absolute; top: 16px; right: 16px; width: 120px; height: 68px;
+            background: #000; border: 1.5px solid rgba(255,255,255,0.5); border-radius: 8px;
+            overflow: hidden; display: none; z-index: 45; pointer-events: none;
+        }
+        #zoom-map-canvas { width: 100%; height: 100%; object-fit: cover; opacity: 0.8; }
+        #zoom-map-rect {
+            position: absolute; border: 1.5px solid #fbce41; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); pointer-events: none;
+        }
+
+        /* Zoom Slider UI */
+        .zoom-control-container {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+            display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 40; width: 80%; max-width: 300px;
+        }
+        .zoom-value { background: rgba(0,0,0,0.6); padding: 4px 12px; border-radius: 12px; font-size: 12px; color: #fbce41; }
+        .zoom-slider {
+            -webkit-appearance: none; width: 100%; height: 4px; background: rgba(255,255,255,0.3);
+            border-radius: 2px; outline: none;
+        }
+        .zoom-slider::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 20px; height: 20px; background: #fff; border-radius: 50%; cursor: pointer;
+            box-shadow: 0 0 5px rgba(0,0,0,0.5);
+        }
+
+        #recording-time { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(217, 48, 37, 0.95); padding: 6px 16px; border-radius: 20px; font-size: 14px; display: none; align-items: center; gap: 8px; z-index: 50; }
+        .dot { width: 8px; height: 8px; background: white; border-radius: 50%; animation: blink 1s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+        .grid-overlay { position: absolute; inset: 0; display: none; pointer-events: none; }
+        .grid-lines { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); width: 100%; height: 100%; }
+        .grid-lines div { border: 0.5px solid rgba(255, 255, 255, 0.3); }
+
+        .guide-frame-doc { position: absolute; border: 2px solid rgba(138, 180, 248, 0.5); pointer-events: none; display: none; z-index: 20; border-radius: 4px; }
+        .guide-frame-doc.qr-detected { border-color: #ffffff; border-width: 3px; box-shadow: 0 0 15px rgba(255,255,255,0.5); }
+        
+        #qr-data-label { position: absolute; top: -48px; left: 50%; transform: translateX(-50%); background: #ffffff; color: #202124; padding: 8px 16px; border-radius: 20px; font-size: 13px; white-space: nowrap; display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.3); cursor: pointer; }
+        .qr-detected #qr-data-label { display: block; }
+
+        .scan-options { position: absolute; bottom: 32px; display: flex; gap: 12px; opacity: 0; pointer-events: none; transition: all 0.3s ease; z-index: 30; }
+        .scan-opt-btn { border: none; padding: 8px 20px; border-radius: 24px; font-size: 13px; cursor: pointer; }
+        .scan-opt-btn.primary { background: #e8eaed; color: #202124; }
+        .scan-opt-btn.secondary { background: rgba(0,0,0,0.5); color: #e8eaed; backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); }
+
+        #toast { position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%); background: #323336; color: #e8eaed; padding: 12px 24px; border-radius: 28px; font-size: 14px; z-index: 100; display: none; }
+        #timer-display { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 120px; color: white; text-shadow: 0 4px 40px rgba(0,0,0,0.6); z-index: 60; pointer-events: none; display: none; }
+        #flash-effect { position: absolute; inset: 0; background: white; opacity: 0; pointer-events: none; z-index: 40; }
+        .flash-active { animation: flash 0.15s ease-out; }
+        @keyframes flash { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
+
+        .hidden { display: none !important; }
+        .night-mode-active { filter: brightness(1.3) contrast(1.1) saturate(1.2); }
+    </style>
+</head>
+<body>
+
+    <header class="toolbar">
+        <div class="dropdown-wrapper">
+            <button id="btn-flash" class="side-icon-btn" onclick="togglePopup('popup-flash')">
+                <span id="flash-icon" class="material-symbols-rounded">flash_off</span>
+            </button>
+            <div id="popup-flash" class="m3-popup">
+                <button class="side-icon-btn" onclick="setFlash('on')"><span class="material-symbols-rounded">flash_on</span></button>
+                <button class="side-icon-btn" onclick="setFlash('torch')"><span class="material-symbols-rounded">flashlight_on</span></button>
+                <button class="side-icon-btn" onclick="setFlash('off')"><span style="color: #f28b82;" class="material-symbols-rounded">flash_off</span></button>
+            </div>
+        </div>
+        <button id="btn-hdr" class="side-icon-btn" onclick="toggleHDR()"><span class="material-symbols-rounded">hdr_on</span></button>
+        <div class="dropdown-wrapper">
+            <button id="btn-aspect" class="side-icon-btn" onclick="togglePopup('popup-aspect')"><span class="material-symbols-rounded">aspect_ratio</span></button>
+            <div id="popup-aspect" class="m3-popup">
+                <button class="side-icon-btn" onclick="setAspectRatio('16/9')"><span style="font-size: 12px; font-weight: 700;">16:9</span></button>
+                <button class="side-icon-btn" onclick="setAspectRatio('4/3')"><span style="font-size: 12px; font-weight: 700;">4:3</span></button>
+                <button class="side-icon-btn" onclick="setAspectRatio('1/1')"><span style="font-size: 12px; font-weight: 700;">1:1</span></button>
+            </div>
+        </div>
+        <div class="dropdown-wrapper">
+            <button id="btn-timer" class="side-icon-btn" onclick="togglePopup('popup-timer')"><span class="material-symbols-rounded">timer</span><span id="timer-badge" class="timer-badge">3s</span></button>
+            <div id="popup-timer" class="m3-popup">
+                <button class="side-icon-btn" onclick="setTimer(0)"><span class="material-symbols-rounded">timer_off</span></button>
+                <button class="side-icon-btn" onclick="setTimer(3)"><span style="font-size: 12px; font-weight: 700;">3s</span></button>
+                <button class="side-icon-btn" onclick="setTimer(10)"><span style="font-size: 12px; font-weight: 700;">10s</span></button>
+            </div>
+        </div>
+        <button id="btn-grid" class="side-icon-btn" onclick="toggleGrid()"><span class="material-symbols-rounded">grid_on</span></button>
+        <div class="dropdown-wrapper">
+            <button id="btn-flip" class="side-icon-btn" onclick="togglePopup('popup-flip')"><span class="material-symbols-rounded">flip</span></button>
+            <div id="popup-flip" class="m3-popup">
+                <button class="side-icon-btn" onclick="setFlip('horizontal')"><span class="material-symbols-rounded">flip_camera_android</span></button>
+                <button class="side-icon-btn" onclick="setFlip('vertical')"><span class="material-symbols-rounded">screen_rotation</span></button>
+                <button class="side-icon-btn" style="color: #f28b82;" onclick="setFlip('none')"><span class="material-symbols-rounded">block</span></button>
+            </div>
+        </div>
+    </header>
+
+    <main class="viewport">
+        <div id="view-wrapper">
+            <video id="camera-feed" class="view-photo" autoplay playsinline muted></video>
+            
+            <!-- Zoom Map UI -->
+            <div id="zoom-map-container">
+                <canvas id="zoom-map-canvas"></canvas>
+                <div id="zoom-map-rect"></div>
+            </div>
+
+            <!-- Zoom Control UI -->
+            <div class="zoom-control-container">
+                <span id="zoom-value-label" class="zoom-value">1.0x</span>
+                <input type="range" id="zoom-slider" class="zoom-slider" min="0.5" max="100" step="0.1" value="1.0" oninput="handleZoomInput(this.value)">
+            </div>
+
+            <div id="recording-time"><div class="dot"></div><span id="duration-text">00:00</span></div>
+            <div id="grid-overlay" class="grid-overlay"><div class="grid-lines"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div></div>
+            <div id="guide-frame" class="guide-frame-doc"><div id="qr-data-label" onclick="openQRLink()">Link detected</div></div>
+            <div id="scan-options" class="scan-options">
+                <button id="btn-scan-doc" class="scan-opt-btn primary" onclick="setScanMode('document')">Tài liệu</button>
+                <button id="btn-scan-qr" class="scan-opt-btn secondary" onclick="setScanMode('qrcode')">Mã QR</button>
+            </div>
+            <div id="timer-display">3</div>
+            <div id="flash-effect"></div>
+            <div id="toast">Thông báo</div>
+        </div>
+    </main>
+
+    <aside class="controls">
+        <button class="gallery-btn"><img id="gallery-thumb" class="gallery-thumb" src=""><span id="gallery-placeholder" class="material-symbols-rounded" style="color: rgba(255,255,255,0.4)">image</span></button>
+        <div class="shutter-container" id="shutter-border"><button id="btn-shutter" class="shutter-btn" onclick="handleShutter()"></button></div>
+        <button class="side-icon-btn" onclick="switchCamera()"><span class="material-symbols-rounded">sync</span></button>
+    </aside>
+
+    <footer class="modes">
+        <button class="mode-btn" onclick="changeMode('night', this)">Ban đêm</button>
+        <button class="mode-btn" onclick="changeMode('portrait', this)">Chân dung</button>
+        <button class="mode-btn active" onclick="changeMode('photo', this)">Ảnh</button>
+        <button class="mode-btn" onclick="changeMode('video', this)">Video</button>
+        <button class="mode-btn" onclick="changeMode('scan', this)">Quét</button>
+    </footer>
+
+    <canvas id="capture-canvas" class="hidden"></canvas>
+    <canvas id="qr-canvas" class="hidden"></canvas>
+
+    <script>
+        const state = {
+            mode: 'photo',
+            scanSubMode: 'document',
+            aspectRatio: '16/9',
+            facingMode: 'environment', 
+            flashMode: 'off',
+            timer: 0,
+            hdr: false,
+            flip: 'none',
+            stream: null,
+            isCounting: false,
+            isRecording: false,
+            mediaRecorder: null,
+            recordedChunks: [],
+            isScanningQR: false,
+            lastQRData: null,
+            qrTimeout: null,
+            zoom: 1.0,
+            isZoomMapActive: false
+        };
+
+        const videoEl = document.getElementById('camera-feed');
+        const viewWrapper = document.getElementById('view-wrapper');
+        const flashIcon = document.getElementById('flash-icon');
+        const timerDisplay = document.getElementById('timer-display');
+        const flashEffect = document.getElementById('flash-effect');
+        const shutterBtn = document.getElementById('btn-shutter');
+        const shutterBorder = document.getElementById('shutter-border');
+        const galleryThumb = document.getElementById('gallery-thumb');
+        const galleryPlaceholder = document.getElementById('gallery-placeholder');
+        const guideFrame = document.getElementById('guide-frame');
+        const scanOptions = document.getElementById('scan-options');
+        const qrCanvas = document.getElementById('qr-canvas');
+        const qrLabel = document.getElementById('qr-data-label');
+        
+        // Zoom Map Elements
+        const zoomSlider = document.getElementById('zoom-slider');
+        const zoomValueLabel = document.getElementById('zoom-value-label');
+        const zoomMapContainer = document.getElementById('zoom-map-container');
+        const zoomMapCanvas = document.getElementById('zoom-map-canvas');
+        const zoomMapRect = document.getElementById('zoom-map-rect');
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.dropdown-wrapper')) {
+                document.querySelectorAll('.m3-popup').forEach(p => p.classList.remove('show'));
+            }
+        });
+
+        async function initCamera() {
+            if (state.stream) state.stream.getTracks().forEach(t => t.stop());
+            try {
+                let isPortrait = window.innerHeight > window.innerWidth;
+                let constraints = {
+                    video: { facingMode: state.facingMode, width: { ideal: isPortrait ? 1080 : 1920 }, height: { ideal: isPortrait ? 1920 : 1080 } },
+                    audio: true
+                };
+
+                state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                videoEl.srcObject = state.stream;
+                
+                // Reset zoom khi đổi camera
+                handleZoomInput(1.0);
+                zoomSlider.value = 1.0;
+
+                if(state.flashMode === 'torch') applyTorchMode(true);
+            } catch (e) { 
+                showToast("Không thể truy cập máy ảnh.");
+            }
+        }
+
+        function handleZoomInput(val) {
+            state.zoom = parseFloat(val);
+            zoomValueLabel.innerText = state.zoom.toFixed(1) + 'x';
+            
+            // Áp dụng zoom bằng CSS transform để mượt mà (Digital Zoom)
+            // Lưu ý: Tỉ lệ scale thực tế = zoom level
+            videoEl.style.transform = `scale(${state.zoom})`;
+
+            // Logic Zoom Map
+            if (state.zoom >= 20) {
+                if (!state.isZoomMapActive) {
+                    zoomMapContainer.style.display = 'block';
+                    state.isZoomMapActive = true;
+                    requestAnimationFrame(updateZoomMap);
+                }
+                // Cập nhật kích thước khung chữ nhật định vị
+                // Kích thước khung = 1 / zoom_level
+                const rectSize = (1 / state.zoom) * 100;
+                zoomMapRect.style.width = rectSize + '%';
+                zoomMapRect.style.height = rectSize + '%';
+            } else {
+                zoomMapContainer.style.display = 'none';
+                state.isZoomMapActive = false;
+            }
+        }
+
+        function updateZoomMap() {
+            if (!state.isZoomMapActive) return;
+
+            if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
+                const ctx = zoomMapCanvas.getContext('2d');
+                zoomMapCanvas.width = 120;
+                zoomMapCanvas.height = 120 * (videoEl.videoHeight / videoEl.videoWidth);
+                ctx.drawImage(videoEl, 0, 0, zoomMapCanvas.width, zoomMapCanvas.height);
+            }
+            requestAnimationFrame(updateZoomMap);
+        }
+
+        async function switchCamera() {
+            if (state.isRecording) return;
+            state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+            if(state.facingMode === 'user' && state.flashMode !== 'off') setFlash('off');
+            await initCamera();
+        }
+
+        function changeMode(mode, btn) {
+            if (state.isRecording) return;
+            state.mode = mode;
+            document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            videoEl.classList.remove('night-mode-active');
+            shutterBtn.classList.remove('recording');
+            shutterBorder.style.borderColor = 'white';
+            shutterBtn.style.backgroundColor = 'white';
+            guideFrame.style.display = 'none';
+            scanOptions.style.opacity = '0';
+            scanOptions.style.pointerEvents = 'none';
+            state.isScanningQR = false;
+
+            if (mode === 'video') {
+                shutterBorder.style.borderColor = '#f28b82';
+                shutterBtn.style.backgroundColor = '#f28b82';
+            } else if (mode === 'night') {
+                videoEl.classList.add('night-mode-active');
+            } else if (mode === 'scan') {
+                guideFrame.style.display = 'block';
+                scanOptions.style.opacity = '1';
+                scanOptions.style.pointerEvents = 'auto';
+                setScanMode(state.scanSubMode);
+            }
+            btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        }
+
+        function setScanMode(subMode) {
+            state.scanSubMode = subMode;
+            document.getElementById('btn-scan-doc').className = `scan-opt-btn ${subMode === 'document' ? 'primary' : 'secondary'}`;
+            document.getElementById('btn-scan-qr').className = `scan-opt-btn ${subMode === 'qrcode' ? 'primary' : 'secondary'}`;
+            guideFrame.classList.remove('qr-detected');
+            if (subMode === 'document') {
+                state.isScanningQR = false;
+                Object.assign(guideFrame.style, { top: '15%', bottom: '15%', left: '15%', right: '15%', width: 'auto', height: 'auto' });
+            } else {
+                state.isScanningQR = true;
+                resetQRFrame();
+                requestAnimationFrame(scanQRCode);
+            }
+        }
+
+        function resetQRFrame() {
+            if (state.scanSubMode !== 'qrcode') return;
+            guideFrame.classList.remove('qr-detected');
+            Object.assign(guideFrame.style, { top: '30%', left: '25%', width: '50%', height: 'auto', aspectRatio: '1/1' });
+        }
+
+        function scanQRCode() {
+            if (!state.isScanningQR || state.mode !== 'scan') return;
+            if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
+                qrCanvas.height = videoEl.videoHeight; 
+                qrCanvas.width = videoEl.videoWidth;
+                const ctx = qrCanvas.getContext('2d');
+                ctx.drawImage(videoEl, 0, 0, qrCanvas.width, qrCanvas.height);
+                const imageData = ctx.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+                const code = jsQR(imageData.data, imageData.width, imageData.height);
+                if (code) {
+                    qrLabel.innerText = code.data;
+                    const videoRect = videoEl.getBoundingClientRect();
+                    const scaleX = videoRect.width / videoEl.videoWidth;
+                    const scaleY = videoRect.height / videoEl.videoHeight;
+                    guideFrame.classList.add('qr-detected');
+                    Object.assign(guideFrame.style, {
+                        top: `${videoEl.offsetTop + code.location.topLeftCorner.y * scaleY}px`,
+                        left: `${videoEl.offsetLeft + code.location.topLeftCorner.x * scaleX}px`,
+                        width: `${(code.location.topRightCorner.x - code.location.topLeftCorner.x) * scaleX}px`,
+                        height: `${(code.location.bottomLeftCorner.y - code.location.topLeftCorner.y) * scaleY}px`,
+                        aspectRatio: 'unset'
+                    });
+                    handleQRResult(code.data);
+                } else resetQRFrame();
+            }
+            requestAnimationFrame(scanQRCode);
+        }
+
+        function handleQRResult(data) {
+            if (data === state.lastQRData) return;
+            state.lastQRData = data;
+            clearTimeout(state.qrTimeout);
+            state.qrTimeout = setTimeout(() => state.lastQRData = null, 3000);
+        }
+
+        function openQRLink() {
+            if (!state.lastQRData) return;
+            if(state.lastQRData.startsWith('http')) window.open(state.lastQRData, '_blank'); 
+            else showToast(`Nội dung: ${state.lastQRData}`);
+        }
+
+        async function setFlash(mode) {
+            if (state.facingMode === 'user' && mode !== 'off') {
+                showToast("Flash không hỗ trợ camera trước.");
+                return;
+            }
+            state.flashMode = mode;
+            flashIcon.innerText = mode === 'off' ? 'flash_off' : (mode === 'torch' ? 'flashlight_on' : 'flash_on');
+            document.getElementById('btn-flash').classList.toggle('active', mode !== 'off');
+            await applyTorchMode(mode === 'torch');
+            document.getElementById('popup-flash').classList.remove('show');
+        }
+
+        async function applyTorchMode(isOn) {
+            if(!state.stream) return;
+            const track = state.stream.getVideoTracks()[0];
+            try {
+                const capabilities = track.getCapabilities();
+                if (capabilities.torch) await track.applyConstraints({ advanced: [{ torch: isOn }] });
+            } catch (error) { console.log("Torch error"); }
+        }
+
+        async function handleShutter() {
+            if (state.isCounting) return;
+            if (state.mode === 'video') {
+                if (state.isRecording) stopRecording();
+                else state.timer > 0 ? startCountdown(state.timer, startRecording) : startRecording();
+            } else {
+                state.timer > 0 ? startCountdown(state.timer, executeCapture) : executeCapture();
+            }
+        }
+
+        async function executeCapture() {
+            let wasTorch = false;
+            if (state.flashMode === 'on') { await applyTorchMode(true); wasTorch = true; await new Promise(r => setTimeout(r, 400)); }
+            capturePhoto();
+            if (wasTorch) await applyTorchMode(false);
+        }
+
+        function capturePhoto() {
+            flashEffect.classList.add('flash-active');
+            setTimeout(() => flashEffect.classList.remove('flash-active'), 150);
+            const canvas = document.getElementById('capture-canvas');
+            const ctx = canvas.getContext('2d');
+            let isPortrait = window.innerHeight > window.innerWidth;
+            let ratioVals = state.aspectRatio.split('/');
+            let targetRatio = (isPortrait && parseInt(ratioVals[0]) > parseInt(ratioVals[1])) 
+                ? (parseInt(ratioVals[1]) / parseInt(ratioVals[0])) 
+                : (parseInt(ratioVals[0]) / parseInt(ratioVals[1]));
+            let vWidth = videoEl.videoWidth;
+            let vHeight = videoEl.videoHeight;
+            let sourceRatio = vWidth / vHeight;
+            let sWidth, sHeight, sx, sy;
+            if (sourceRatio > targetRatio) { sHeight = vHeight; sWidth = sHeight * targetRatio; sx = (vWidth - sWidth) / 2; sy = 0; }
+            else { sWidth = vWidth; sHeight = sWidth / targetRatio; sx = 0; sy = (vHeight - sHeight) / 2; }
+            canvas.width = sWidth; canvas.height = sHeight;
+            ctx.save();
+            if (state.flip === 'horizontal') { ctx.translate(sWidth, 0); ctx.scale(-1, 1); }
+            if (state.flip === 'vertical') { ctx.translate(0, sHeight); ctx.scale(1, -1); }
+            if (state.mode === 'night') ctx.filter = 'brightness(1.3) contrast(1.1) saturate(1.2)';
+            
+            // Xử lý zoom khi chụp ảnh: Lấy phần trung tâm của video tương ứng với mức zoom
+            const zoomFactor = 1 / state.zoom;
+            const cropWidth = sWidth * zoomFactor;
+            const cropHeight = sHeight * zoomFactor;
+            const cropX = sx + (sWidth - cropWidth) / 2;
+            const cropY = sy + (sHeight - cropHeight) / 2;
+            
+            ctx.drawImage(videoEl, cropX, cropY, cropWidth, cropHeight, 0, 0, sWidth, sHeight);
+            ctx.restore();
+            galleryThumb.src = canvas.toDataURL('image/jpeg', 0.9);
+            galleryThumb.style.display = 'block';
+            galleryPlaceholder.style.display = 'none';
+        }
+
+        function startRecording() {
+            state.recordedChunks = [];
+            state.mediaRecorder = new MediaRecorder(state.stream);
+            state.mediaRecorder.ondataavailable = (e) => e.data.size > 0 && state.recordedChunks.push(e.data);
+            state.mediaRecorder.start();
+            state.isRecording = true;
+            shutterBtn.classList.add('recording');
+            document.getElementById('recording-time').style.display = 'flex';
+        }
+
+        function stopRecording() { state.mediaRecorder.stop(); state.isRecording = false; shutterBtn.classList.remove('recording'); document.getElementById('recording-time').style.display = 'none'; }
+
+        function startCountdown(seconds, callback) {
+            state.isCounting = true;
+            let current = seconds;
+            timerDisplay.style.display = 'block';
+            timerDisplay.innerText = current;
+            const interval = setInterval(() => {
+                current--;
+                if (current <= 0) { clearInterval(interval); timerDisplay.style.display = 'none'; state.isCounting = false; callback(); }
+                else timerDisplay.innerText = current;
+            }, 1000);
+        }
+
+        function togglePopup(id) {
+            const el = document.getElementById(id);
+            const isShow = el.classList.contains('show');
+            document.querySelectorAll('.m3-popup').forEach(p => p.classList.remove('show'));
+            if (!isShow) el.classList.add('show');
+        }
+
+        function setAspectRatio(ratio) { state.aspectRatio = ratio; updateViewWrapperRatio(); document.getElementById('popup-aspect').classList.remove('show'); }
+
+        function updateViewWrapperRatio() {
+            let isPortrait = window.innerHeight > window.innerWidth;
+            let [w, h] = state.aspectRatio.split('/');
+            viewWrapper.style.aspectRatio = (isPortrait && parseInt(w) > parseInt(h)) ? `${h}/${w}` : `${w}/${h}`;
+        }
+
+        function setTimer(s) {
+            state.timer = s;
+            document.getElementById('timer-badge').innerText = s + 's';
+            document.getElementById('timer-badge').style.display = s > 0 ? 'flex' : 'none';
+            document.getElementById('popup-timer').classList.remove('show');
+        }
+
+        function toggleHDR() { state.hdr = !state.hdr; document.getElementById('btn-hdr').classList.toggle('active', state.hdr); }
+        function toggleGrid() { state.isGridOn = !state.isGridOn; document.getElementById('grid-overlay').style.display = state.isGridOn ? 'block' : 'none'; document.getElementById('btn-grid').classList.toggle('active', state.isGridOn); }
+        function setFlip(dir) { state.flip = dir; videoEl.style.transform = (dir === 'horizontal') ? `scale(${-state.zoom}, ${state.zoom})` : (dir === 'vertical' ? `scale(${state.zoom}, ${-state.zoom})` : `scale(${state.zoom})`); document.getElementById('popup-flip').classList.remove('show'); }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.innerText = msg; t.style.display = 'block';
+            setTimeout(() => t.style.display = 'none', 3000);
+        }
+
+        window.onload = () => { updateViewWrapperRatio(); initCamera(); };
+        window.addEventListener('resize', updateViewWrapperRatio);
+    </script>
+</body>
+</html>
